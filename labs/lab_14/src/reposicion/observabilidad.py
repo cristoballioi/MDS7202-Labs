@@ -11,8 +11,13 @@ from src.reposicion.config import Settings
 
 def registrar_trazas(proyecto: str, endpoint: str):
     """Conecta LangChain con Phoenix: cada llamada queda como una traza."""
-    raise NotImplementedError(
-        "Completen registrar_trazas antes de ejecutar esta celda."
+    # Se importa aquí para no cargar Phoenix si nunca se encienden las trazas.
+    from phoenix.otel import register
+
+    # auto_instrument=True detecta LangChain y registra cada llamada al modelo
+    # y a las herramientas como un tramo, sin tocar el código del agente.
+    return register(
+        project_name=proyecto, endpoint=endpoint, auto_instrument=True
     )
 
 

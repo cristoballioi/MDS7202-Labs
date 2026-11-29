@@ -11,10 +11,18 @@ import chromadb
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
-from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
+from langchain_text_splitters import (
+    MarkdownHeaderTextSplitter,
+    RecursiveCharacterTextSplitter,
+)
 
 from src.reposicion.config import Settings
-from src.reposicion.contratos import COLECCION, TAMANO_MAXIMO, FragmentoPolitica, ResumenIngesta
+from src.reposicion.contratos import (
+    COLECCION,
+    TAMANO_MAXIMO,
+    FragmentoPolitica,
+    ResumenIngesta,
+)
 
 
 class ErrorEmbeddings(RuntimeError):
@@ -74,9 +82,44 @@ def fragmentar_politica(texto: str, archivo: str) -> list[Document]:
     antepone la ruta a su texto para que la regla no pierda su contexto. Una
     sección muy larga se parte por tamaño sin mezclarse con otra.
     """
-    raise NotImplementedError(
-        "Completen fragmentar_politica antes de ejecutar esta celda."
+    # Nombres de nivel de cada encabezado; también fijan el orden de la ruta.
+    niveles = [("#", "h1"), ("##", "h2"), ("###", "h3")]
+    por_encabezados = MarkdownHeaderTextSplitter(headers_to_split_on=niveles)
+    # Solo se usa si una sección supera TAMANO_MAXIMO; corta primero en
+    # párrafos y líneas, y deja 100 caracteres compartidos entre vecinos.
+    por_tamano = RecursiveCharacterTextSplitter(
+        chunk_size=TAMANO_MAXIMO, chunk_overlap=100
     )
+
+    fragmentos: list[Document] = []
+    for seccion in por_encabezados.split_text(texto):
+        # Ruta con los encabezados presentes, p. ej. «Política de pescado > Urgencia».
+        ruta = " > ".join(
+            seccion.metadata[nombre]
+            for _, nombre in niveles
+            if nombre in seccion.metadata
+        )
+        # Una sección larga se parte por tamaño, pero cada parte sigue siendo
+        # de esa misma sección (nunca se mezclan dos).
+        contenido = seccion.page_content
+        partes = (
+            por_tamano.split_text(contenido)
+            if len(contenido) > TAMANO_MAXIMO
+            else [contenido]
+        )
+        for parte in partes:
+            fragmentos.append(
+                Document(
+                    # La ruta va al inicio para que el embedding sepa de qué trata la regla.
+                    page_content=f"{ruta}\n\n{parte}",
+                    metadata={
+                        "archivo": archivo,
+                        "ruta_seccion": ruta,
+                        "indice": len(fragmentos),  # posición desde 0
+                    },
+                )
+            )
+    return fragmentos
 
 
 def ingestar_politicas(carpeta: Path, coleccion: Any) -> ResumenIngesta:

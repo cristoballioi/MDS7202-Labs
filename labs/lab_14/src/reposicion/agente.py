@@ -28,6 +28,42 @@ def crear_agente(
     la solicitud de compra con la pausa en que Pilar elige el proveedor. Con `modelo=None` usa el
     modelo del `.env`, y sin `checkpointer` usa `crear_checkpointer()`.
     """
-    raise NotImplementedError(
-        "Completen crear_agente antes de ejecutar esta celda."
+    # Si no nos pasan un modelo (por ejemplo el falso de las pruebas), usamos
+    # el que indica el .env.
+    if modelo is None:
+        modelo = crear_modelo_chat()
+    # Sin punto de control no se puede pausar ni reanudar la conversación.
+    if checkpointer is None:
+        checkpointer = crear_checkpointer()
+
+    # Etapa 4: solo la solicitud de compra se pausa. Pilar puede editarla
+    # (para elegir el proveedor) o rechazarla; no hay "approve" porque el
+    # agente nunca elige proveedor.
+    aprobacion = HumanInTheLoopMiddleware(
+        interrupt_on={
+            "registrar_orden_reposicion": {
+                "allowed_decisions": ["edit", "reject"],
+                "description": (
+                    "Elijan uno de los tres proveedores de la búsqueda antes "
+                    "de enviar la solicitud al área de compras."
+                ),
+            }
+        }
+    )
+
+    return create_agent(
+        model=modelo,
+        # Una herramienta por etapa: reservas (1), políticas (2),
+        # proveedores (3) y la solicitud de compra (4).
+        tools=[
+            consultar_reservas,
+            buscar_politicas,
+            buscar_proveedores,
+            registrar_orden_reposicion,
+        ],
+        system_prompt=construir_instrucciones(),
+        # La respuesta final llega con la forma fija de RespuestaAgente.
+        response_format=ToolStrategy(RespuestaAgente),
+        middleware=[aprobacion],
+        checkpointer=checkpointer,
     )
